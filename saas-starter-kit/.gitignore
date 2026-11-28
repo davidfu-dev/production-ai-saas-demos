@@ -1,0 +1,27 @@
+# Internal planning docs (never push to public GitHub repo)
+.ai/
+AGENTS.md
+
+# Secrets & certificates
+.env
+.env.*
+!.env.example
+certbot/
+
+# Node / Build
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+*.tsbuildinfo
+
+# Local demo captures
+docs/assets/*.mp4
+docs/assets/*.mkv
+docs/assets/palette.png
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import express from 'express';
+import { sessionCookie, signSessionToken } from '../src/auth/session.js';
+import { loadConfig } from '../src/config.js';
+import { MemoryStore } from '../src/db/memory-store.js';
+import { requireAuth, requireProjectOwner, requireProjectQuota } from '../src/middleware/auth.js';
+
+test('sessions isolate project access and enforce the free plan quota', async () => {
+  const config = loadConfig({ NODE_ENV: 'test' });
+  const store = new MemoryStore();
+  const newUser = (email: string) => store.createUser({ email, name: email, passwordHash: null, role: 'member', oauthProvider: null, oauthSubject: null, stripeCustomerId: null, plan: 'free', subscriptionStatus: 'inactive' });
+  const a = await newUser('a@example.com');
+  const b = await newUser('b@example.com');
+  const bProject = await store.createProject({ ownerId: b.id, name: 'Private', environment: 'dev' });
+  const app = express();
+  app.use(express.json());
+  app.use(requireAuth(config, store));
+  app.get('/projects', async (req, res) => res.json(await store.listProjectsByOwner(req.user!.id)));
+  app.get('/projects/:id', requireProjectOwner(store), (_req, res) => res.json(res.locals.project));
+  app.delete('/projects/:id', requireProjectOwner(store), async (req, res) => res.json({ deleted: await store.deleteProjectByOwner(req.params.id || '', req.user!.id) }));
+  app.post('/projects', requireProjectQuota(store), async (req, res) => res.status(201).json(await store.createProject({ ownerId: req.user!.id, name: req.body.name as string, environment: 'dev' })));
+  const server = app.listen(0);
+  after(() => server.close());
+  const address = server.address();
+  assert(address && typeof address !== 'string');
+  const base = `http://127.0.0.1:${address.port}`;
+  const cookie = (id: string) => sessionCookie(signSessionToken({ uid: id, role: 'member', exp: Date.now() + 60_000 }, config.sessionSecret), 'test').split(';')[0]!;
+  const request = (path: string, userCookie?: string, method = 'GET', body?: object) => fetch(`${base}${path}`, { method, headers: { ...(userCookie ? { Cookie: userCookie } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+
+  assert.equal((await request('/projects')).status, 401);
+  assert.equal((await request('/projects', cookie(a.id).replace(/.$/, 'x'))).status, 401);
+  assert.equal((await request('/projects', cookie('missing-user'))).status, 401);
+  assert.deepEqual(await (await request('/projects', cookie(a.id))).json(), []);
+  assert.equal((await request(`/projects/${bProject.id}`, cookie(a.id))).status, 404);
+  assert.equal((await request(`/projects/${bProject.id}`, cookie(a.id), 'DELETE')).status, 404);
+  assert.equal((await store.findProjectById(bProject.id))?.ownerId, b.id);
+  assert.equal((await request(`/projects/${bProject.id}`, cookie(b.id))).status, 200);
+
+  for (let n = 1; n <= 3; n++) assert.equal((await request('/projects', cookie(a.id), 'POST', { name: `A ${n}` })).status, 201);
+  const denied = await request('/projects', cookie(a.id), 'POST', { name: 'A 4' });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json() as { code: string }).code, 'PLAN_LIMIT_REACHED');
+  assert.equal((await store.listProjectsByOwner(a.id)).length, 3);
+  assert.equal((await store.listProjectsByOwner(b.id)).length, 1);
+  await store.updateUserBilling(a.id, { plan: 'pro', subscriptionStatus: 'active' });
+  assert.equal((await request('/projects', cookie(a.id), 'POST', { name: 'A 4' })).status, 201);
+  assert.equal((await store.listProjectsByOwner(a.id)).length, 4);
+  assert.equal((await request(`/projects/${bProject.id}`, cookie(b.id), 'DELETE')).status, 200);
+});

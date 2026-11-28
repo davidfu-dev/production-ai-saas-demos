@@ -1,0 +1,132 @@
+name: CI / Deploy
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  doc2webhook-ci:
+    name: doc2webhook (pytest, frontend build, docker build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: python -m pip install -r doc2webhook/backend/requirements.txt
+
+      - name: Run pytest
+        working-directory: doc2webhook
+        run: python -m pytest backend/tests -v
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build frontend
+        run: |
+          pnpm --dir doc2webhook/frontend install --frozen-lockfile
+          pnpm --dir doc2webhook/frontend build
+
+      - name: Verify Docker image builds
+        run: docker build -t doc2webhook:ci ./doc2webhook
+
+  saas-ci:
+    name: saas-starter-kit (lint, test, build, docker build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: saas-starter-kit
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: saas-starter-kit/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      - name: Verify Docker image builds
+        run: docker build -t saas-starter-kit:ci .
+
+  saas-deploy:
+    name: Deploy saas-starter-kit to VPS
+    needs: saas-ci
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check deployment secrets
+        id: check
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -z "${VPS_HOST}" ] || [ -z "${VPS_USER}" ] || [ -z "${VPS_SSH_KEY}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Deploy skipped::VPS_HOST, VPS_USER or VPS_SSH_KEY is not configured. Add the repository secrets to enable deployment."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy over SSH
+        if: steps.check.outputs.configured == 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script_stop: true
+          script: |
+            set -euo pipefail
+            cd "${{ vars.DEPLOY_PATH || '/opt/production-ai-saas-demos' }}"
+            git pull --ff-only
+            cd saas-starter-kit
+            docker compose up -d --build --remove-orphans
+            for attempt in $(seq 1 30); do
+              if docker compose exec -T app node -e "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
+                echo "Health check passed"
+                exit 0
+              fi
+              echo "Waiting for app health check (attempt ${attempt}/30)"
+              sleep 5
+            done
+            echo "Health check failed" >&2
+            docker compose logs --tail=100 app >&2
+            exit 1

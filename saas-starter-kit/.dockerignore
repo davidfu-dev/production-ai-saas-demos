@@ -1,0 +1,15 @@
+.git
+.gitignore
+.ai
+AGENTS.md
+.env
+.env.*
+!.env.example
+certbot
+node_modules
+**/node_modules
+**/dist
+docs/assets/*.mp4
+docs/assets/*.mkv
+*.log
+.DS_Store

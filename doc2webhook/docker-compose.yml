@@ -1,0 +1,27 @@
+services:
+  doc2webhook:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: doc2webhook:latest
+    container_name: doc2webhook
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-8000}:8000"
+    environment:
+      # Optional runtime toggles. All defaults are safe for a public demo.
+      ALLOW_HTTP_WEBHOOK: "${ALLOW_HTTP_WEBHOOK:-0}"
+      ALLOW_LOCALHOST_LLM: "${ALLOW_LOCALHOST_LLM:-0}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-*}"
+    mem_limit: 512m
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).read()"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

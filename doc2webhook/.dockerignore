@@ -1,0 +1,36 @@
+# Version control and internal planning docs
+.git
+.gitignore
+.ai
+AGENTS.md
+
+# Secrets (keep the template only)
+.env
+.env.*
+!.env.example
+
+# Frontend build artifacts and dependencies (rebuilt inside the image)
+frontend/node_modules
+frontend/dist
+node_modules
+dist
+
+# Python virtualenvs and caches
+.venv
+venv
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Local demo raw captures
+docs/assets/*.mp4
+docs/assets/*.mkv
+
+# OS / IDE noise
+.DS_Store
+Thumbs.db
+.vscode
+.idea

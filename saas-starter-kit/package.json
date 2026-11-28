@@ -1,0 +1,12 @@
+{
+  "name": "saas-starter-kit",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "pnpm@9.15.9",
+  "engines": { "node": ">=20", "pnpm": ">=9" },
+  "scripts": {
+    "build": "pnpm --filter @saas/server build && pnpm --filter @saas/web build",
+    "lint": "pnpm --filter @saas/server lint",
+    "test": "pnpm --filter @saas/server test"
+  }
+}

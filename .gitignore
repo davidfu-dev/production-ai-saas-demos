@@ -1,0 +1,47 @@
+# Internal planning docs (never push to public GitHub repo)
+.ai/
+**/.ai/
+AGENTS.md
+**/AGENTS.md
+
+# Secrets & certificates
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+certbot/
+**/certbot/
+
+# Python
+.venv/
+**/.venv/
+venv/
+**/venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+**/.pytest_cache/
+
+# Node / Build
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+*.tsbuildinfo
+
+# Local demo raw captures
+docs/assets/*.mp4
+docs/assets/*.mkv
+docs/assets/palette.png
+**/docs/assets/*.mp4
+**/docs/assets/*.mkv
+**/docs/assets/palette.png
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
