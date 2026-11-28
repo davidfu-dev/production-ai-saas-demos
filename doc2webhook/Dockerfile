@@ -9,7 +9,7 @@ ENV PATH=$PNPM_HOME:$PATH
 ENV CI=true
 
 RUN corepack enable \
-    && npm install --global pnpm@9 \
+    && corepack prepare pnpm@9.15.9 --activate \
     && pnpm --version
 
 WORKDIR /build/frontend
